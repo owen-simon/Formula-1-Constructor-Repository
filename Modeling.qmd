@@ -31,12 +31,19 @@ RANDOM_SEED <- 42
 ```
 
 ```{r}
-# Read file
-df <- read.csv("Data_Files/Train.csv") |>
-  dplyr::select(-Season, -Team_Name)
+# Read files
+df <- read.csv("Data_Files/Train.csv")
+df_final <- read.csv("Data_Files/Final.csv")
 
-df_holdout <- read.csv("Data_Files/Test.csv") |>
-  dplyr::select(-Season, -Team_Name)
+# Development dataset (2000–2025)
+df_train <- df |>
+  filter(Season >= 2000, Season <= 2025)
+
+# Validation dataset (2026)
+df_validate <- df |>
+  filter(Season == 2026)
+
+rm(df)
 ```
 
 ## Data Preparation

@@ -417,13 +417,7 @@ for col in cols_to_fill:
 # ============================================================================
 
 train = raw_data_2027[raw_data_2027['Season'] != 2027].copy()
-test  = raw_data_2027[raw_data_2027['Season'] == 2027].copy()
-
-# ============================================================================
-# Drop `Season` column (not necessary for modeling)
-# ============================================================================
-#test = test.drop(columns=["Season"])
-#train = train.drop(columns=["Season"])
+final  = raw_data_2027[raw_data_2027['Season'] == 2027].copy()
 
 # ============================================================================
 # Write processed datasets to CSV
@@ -433,6 +427,6 @@ output_dir = "Data_Files"
 os.makedirs(output_dir, exist_ok=True)
 
 train.to_csv(os.path.join(output_dir, "Train.csv"), index=False)
-test.to_csv(os.path.join(output_dir, "Test.csv"), index=False)
+final.to_csv(os.path.join(output_dir, "Final.csv"), index=False)
 
 print(f"Train and Test datasets saved to '{output_dir}' folder.")

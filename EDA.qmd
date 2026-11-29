@@ -14,45 +14,54 @@ execute:
 
 
 ```{python}
-# load packages
-from scipy.stats import skew
+# Load packages
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
+
+from scipy.stats import skew
 from statsmodels.stats.outliers_influence import variance_inflation_factor
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import StandardScaler
+from sklearn.preprocessing import StandardScaler, OneHotEncoder
 from sklearn.impute import SimpleImputer
-from sklearn.model_selection import (
-    StratifiedKFold,
-    cross_validate
-)
+from sklearn.compose import ColumnTransformer
+from sklearn.model_selection import cross_validate
+from statsmodels.tools.tools import add_constant
 
 RANDOM_STATE = 42
 ```
 
 ```{python}
-# Read file
+# Read files
 df = pd.read_csv("Data_Files/Train.csv")
-df_final = pd.read_csv("Data_Files/Train.csv")
+df_final = pd.read_csv("Data_Files/Final.csv")
+
+# Development dataset (2000–2025)
+df_train = df[df["Season"].between(2000, 2025)].copy()
+
+# Validation dataset (2026)
+df_validate = df[df["Season"] == 2026].copy()
 ```
 
 ## Review Data Structure
 
 ```{python}
-print(df.shape)
-print(df_final.shape)
+print(f"Development Dataset: {df_train.shape}")
+print(f"Validation Dataset: {df_validate.shape}")
+print(f"Final Prediction Dataset: {df_final.shape}")
 ```
 
 ```{python}
-df.info()
+df_train.info()
+df_validate.info()
 df_final.info()
 ```
 
 ```{python}
-df.describe()
-df_final.describe()
+display(df_train.describe())
+display(df_validate.describe())
+display(df_final.describe())
 ```
 
 ## Numeric Variables
@@ -60,83 +69,148 @@ df_final.describe()
 ```{python}
 # Identify numeric columns 
 # (Note: binary columns are also listed here as numeric)
-num_cols = df.select_dtypes(include="number").columns.tolist()
-df[num_cols].hist(bins=30, figsize=(12, 8))
-plt.suptitle("Numeric Distributions (Histograms)");
+num_cols = (
+    df_train
+    .drop(columns=["ID", "Season", "Team_Name", "Constructor_Champion"])
+    .select_dtypes(include="number")
+    .columns.tolist()
+)
+
+df_train[num_cols].hist(bins=30, figsize=(16, 12))
+plt.suptitle("Numeric Predictor Distributions")
+plt.tight_layout()
+plt.show()
 ```
 
 ```{python}
-# Evaluate skewness of numeric columns (exclude binary columns)
-num_cols = [
-    "Prior_Season_Avg_Quali_Pos",
-    "Prior_Season_Grand_Prix_Wins_First5GP",
-    "Prior_Season_Grand_Prix_Wins_Last5GP",
-    "Driver_Lineup_Total_Race_Starts",
-    "Driver_Lineup_Total_Laps_Completed",
-    "Prior_Season_Points_Prop",
-    "Prior_Season_Win_Prop",
-    "Prior_Season_Fastest_Lap_Prop",
-    "Driver_Lineup_3_Season_Race_Start_Prop",
-    "Driver_Lineup_3_Season_Laps_Prop",
+# Exclude binary, constant, and bounded composite variables
+continuous_cols = [
+    col for col in num_cols
+    if df_train[col].nunique() > 2
+    and col not in ["Regulation_Change_Score"]
 ]
 
-for var in num_cols:
-    print(f"Skewness of {var}: {skew(df[var])}")
+# Calculate skewness
+skewness = df_train[continuous_cols].apply(
+    lambda x: skew(x, nan_policy="omit")
+)
+
+skewness = skewness.sort_values(
+    key=abs,
+    ascending=False
+)
+
+display(skewness.to_frame("Skewness").round(4))
 ```
 
 ```{python}
-# below are columns with skewness > 2 or < -2
-skew_cols = [
-    "Prior_Season_Grand_Prix_Wins_First5GP",
-    "Prior_Season_Grand_Prix_Wins_Last5GP",
-    "Prior_Season_Win_Prop",
-    "Prior_Season_Fastest_Lap_Prop"
-]
+# Identify highly skewed variables
+skew_cols = skewness[skewness.abs() > 2].index.tolist()
+
+print(skew_cols)
 ```
 
 ## Log Transformation of Skewed Variables
 
 ```{python}
-# Separate target variable and features
-y = df["Constructor_Champion"]
-X = df.drop(columns=["Constructor_Champion", "ID"])
+# Separate target variable and predictors
+y = df_train["Constructor_Champion"]
 
-# Perform one-hot encoding on categorical variables
-X_encoded = X.copy()
-X_encoded = pd.get_dummies(X, drop_first=True)
-
-# Verify boolean transformation
-X_encoded.head()
-```
-
-```{python}
-# create cross-validation folds
-cv = StratifiedKFold(
-    n_splits=5,
-    shuffle=True,
-    random_state=RANDOM_STATE
+X = df_train.drop(
+    columns=["Constructor_Champion", "ID", "Season", "Team_Name"]
 )
 ```
 
 ```{python}
-model = Pipeline([
+# Define validation seasons
+validation_seasons = sorted(df_train["Season"].unique())[-10:]
+
+# Create expanding-window cross-validation folds
+cv = []
+
+for season in validation_seasons:
+
+    train_idx = np.flatnonzero(
+        df_train["Season"] < season
+    )
+
+    validate_idx = np.flatnonzero(
+        df_train["Season"] == season
+    )
+
+    cv.append((train_idx, validate_idx))
+```
+
+```{python}
+# Summarize cross-validation folds
+fold_summary = pd.DataFrame([
+    {
+        "Fold": i + 1,
+        "Training Start": df_train.iloc[train_idx]["Season"].min(),
+        "Training End": df_train.iloc[train_idx]["Season"].max(),
+        "Validation Season": df_train.iloc[validate_idx]["Season"].min(),
+        "Training Observations": len(train_idx),
+        "Validation Observations": len(validate_idx)
+    }
+    for i, (train_idx, validate_idx) in enumerate(cv)
+])
+
+display(fold_summary)
+```
+
+```{python}
+# Identify predictor types
+numeric_features = X.select_dtypes(
+    include="number"
+).columns.tolist()
+
+categorical_features = X.select_dtypes(
+    exclude="number"
+).columns.tolist()
+
+# Numeric preprocessing
+numeric_pipeline = Pipeline([
     ("imputer", SimpleImputer(strategy="median")),
-    ("scaler", StandardScaler()),
-    ("model", LogisticRegression(max_iter=1000, random_state=RANDOM_STATE))
+    ("scaler", StandardScaler())
+])
+
+# Categorical preprocessing
+categorical_pipeline = Pipeline([
+    ("imputer", SimpleImputer(strategy="most_frequent")),
+    ("encoder", OneHotEncoder(
+        drop="first",
+        handle_unknown="ignore"
+    ))
+])
+
+# Combine preprocessing steps
+preprocessor = ColumnTransformer([
+    ("numeric", numeric_pipeline, numeric_features),
+    ("categorical", categorical_pipeline, categorical_features)
+])
+
+# Logistic regression pipeline
+model = Pipeline([
+    ("preprocessor", preprocessor),
+    ("model", LogisticRegression(
+        max_iter=1000,
+        random_state=RANDOM_STATE
+    ))
 ])
 ```
 
 ### Log Transformation Evaluation
 
 ```{python}
-# Evaluate original model once
+# Evaluate original model
 score_original = cross_validate(
     model,
-    X_encoded,
+    X,
     y,
     cv=cv,
     scoring="roc_auc",
-    n_jobs=-1
+    n_jobs=-1,
+    error_score="raise"
 )
 
 original_auc = score_original["test_score"].mean()
@@ -145,7 +219,11 @@ results = []
 
 for var in skew_cols:
 
-    X_log = X_encoded.copy()
+    # Log transformation requires nonnegative values here
+    if (X[var].dropna() < 0).any():
+        continue
+
+    X_log = X.copy()
     X_log[var] = np.log1p(X_log[var])
 
     score_log = cross_validate(
@@ -154,7 +232,8 @@ for var in skew_cols:
         y,
         cv=cv,
         scoring="roc_auc",
-        n_jobs=-1
+        n_jobs=-1,
+        error_score="raise"
     )
 
     log_auc = score_log["test_score"].mean()
@@ -166,27 +245,46 @@ for var in skew_cols:
         "Difference": log_auc - original_auc
     })
 
-results = pd.DataFrame(results)
+results = pd.DataFrame(
+    results,
+    columns=[
+        "Variable",
+        "Original ROC AUC",
+        "Log ROC AUC",
+        "Difference"
+    ]
+)
+
 results = results.sort_values("Difference", ascending=False)
 
-print(results)
+display(results.round(6))
 ```
 
-**Recommendation:** Based on the results, it is recommended to log-transform `Prior_Season_Grand_Prix_Wins_Last5GP` due to its high skewness and the improvement in ROC AUC:
+**Recommendation:** Although `Prior_Season_GP_Win_Prop` and `Prior_Season_GP_Fastest_Lap_Prop` exhibited high skewness, log-transforming either variable resulted in no improvement in mean ROC AUC (0.911111) under ten-fold expanding-window cross-validation. Therefore, both variables will be retained in their original form for model development.
 
 ## Multicollinearity
 
 ```{python}
-# Prepare predictors
+# One-hot encode categorical predictors
+X_vif = pd.get_dummies(
+    X,
+    drop_first=True,
+    dtype=float
+)
+
+# Impute missing values
 imputer = SimpleImputer(strategy="median")
 
 X_vif = pd.DataFrame(
-    imputer.fit_transform(X_encoded),
-    columns=X_encoded.columns
+    imputer.fit_transform(X_vif),
+    columns=imputer.get_feature_names_out()
 )
 
 # Remove constant predictors
 X_vif = X_vif.loc[:, X_vif.nunique() > 1]
+
+# Add intercept
+X_vif = add_constant(X_vif)
 
 # Calculate VIF
 vif = pd.DataFrame({
@@ -197,7 +295,31 @@ vif = pd.DataFrame({
     ]
 })
 
+# Remove intercept from results
+vif = vif[vif["Variable"] != "const"]
+
+# Sort by VIF
 vif = vif.sort_values("VIF", ascending=False)
 
-print(vif)
+display(vif.round(4).reset_index(drop=True))
+```
+
+```{python}
+# Select predictors with finite VIF values
+vif_plot = vif[np.isfinite(vif["VIF"])].sort_values("VIF")
+
+# Plot VIF
+plt.figure(figsize=(10, 12))
+
+plt.barh(vif_plot["Variable"], vif_plot["VIF"])
+
+plt.axvline(x=5, color="orange", linestyle="--", label="VIF = 5")
+plt.axvline(x=10, color="red", linestyle="--", label="VIF = 10")
+
+plt.xlabel("Variance Inflation Factor")
+plt.ylabel("Predictor")
+plt.title("Predictor Multicollinearity")
+plt.legend()
+plt.tight_layout()
+plt.show()
 ```
