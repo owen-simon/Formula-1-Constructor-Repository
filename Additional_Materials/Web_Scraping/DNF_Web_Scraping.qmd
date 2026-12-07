@@ -1,0 +1,218 @@
+---
+title: "Web Scraping: Constructor DNFs and DNSs"
+format: html
+---
+
+This document collects Formula 1 Grand Prix race results and counts explicitly reported DNFs and DNSs by constructor and season. Sprint results are excluded. The original driver-level records are also saved for auditing.
+
+```{r}
+# Import packages
+library(rvest)
+library(dplyr)
+library(purrr)
+library(tidyr)
+library(stringr)
+library(readr)
+```
+
+```{r}
+# Function to retrieve Grand Prix race-result URLs from each season
+get_race_urls <- function(year) {
+  season_url <- paste0("https://www.formula1.com/en/results/", year, "/races")
+  page <- read_html(season_url)
+
+  links <- page %>%
+    html_elements("a[href]") %>%
+    html_attr("href")
+
+  urls <- url_absolute(links, season_url)
+  urls <- unique(urls[str_detect(
+    urls,
+    paste0("/en/results/", year, "/races/[^/]+/[^/]+/race-result/?(?:\\?.*)?$")
+  )])
+
+  tibble(Season = year, Race_URL = urls)
+}
+```
+
+```{r}
+# List of seasons to retrieve
+seasons <- 1999:2026
+
+# Retrieve all race-result URLs (one row per Grand Prix)
+race_urls <- map_dfr(seasons, function(year) {
+  message("Finding races for ", year)
+  Sys.sleep(0.5)
+  tryCatch(
+    get_race_urls(year),
+    error = function(e) {
+      warning("Could not retrieve race list for ", year, ": ", conditionMessage(e))
+      tibble(Season = integer(), Race_URL = character())
+    }
+  )
+}) %>%
+  distinct(Season, Race_URL) %>%
+  filter(
+    !str_detect(Race_URL, "/2023/races/1209/")
+  )
+
+# Check that all requested seasons returned at least one race
+missing_seasons <- setdiff(seasons, unique(race_urls$Season))
+if (length(missing_seasons)) {
+  warning("No races found for seasons: ", paste(missing_seasons, collapse = ", "))
+}
+
+print(race_urls %>% count(Season, name = "Races"))
+```
+
+```{r}
+# Function to retrieve individual driver results from one Grand Prix
+get_race_results <- function(url, season) {
+  page <- read_html(url)
+  tables <- page %>% html_elements("table") %>% html_table(fill = TRUE)
+
+  # Find the race-result table by its headers rather than its position
+  table_index <- which(map_lgl(tables, function(tbl) {
+    headers <- str_replace_all(names(tbl), "\\s+", " ") %>% str_trim()
+    all(c("Driver", "Team", "Laps") %in% headers) &&
+      any(str_detect(headers, regex("^Time\\s*/\\s*Retired$", ignore_case = TRUE)))
+  }))
+
+  if (!length(table_index)) stop("Race-result table not found: ", url)
+
+  results <- tables[[table_index[1]]]
+  names(results) <- names(results) %>% str_replace_all("\\s+", " ") %>% str_trim()
+  time_column <- names(results)[str_detect(
+    names(results), regex("^Time\\s*/\\s*Retired$", ignore_case = TRUE)
+  )][1]
+
+  race_slug <- str_match(url, "/races/[^/]+/([^/]+)/race-result")[, 2]
+
+  results %>%
+    transmute(
+      Season = as.integer(season),
+      Race = race_slug,
+      Driver = as.character(Driver),
+      Team = as.character(Team),
+      Laps = parse_number(as.character(Laps)),
+      Time_Retired = str_squish(as.character(.data[[time_column]])),
+      Race_URL = url
+    ) %>%
+    mutate(
+      Status = case_when(
+        str_to_upper(Time_Retired) == "DNF" ~ "DNF",
+        str_to_upper(Time_Retired) == "DNS" ~ "DNS",
+        str_to_upper(Time_Retired) == "DSQ" ~ "DSQ",
+        str_detect(Time_Retired, "^(\\+|[0-9]+:)") ~ "Finished/Gap",
+        TRUE ~ "Review"
+      ),
+      DNF = as.integer(Status == "DNF"),
+      DNS = as.integer(Status == "DNS")
+    )
+}
+```
+
+```{r}
+# Scrape all race results, recording failures for review
+race_data <- pmap(
+  race_urls,
+  function(Season, Race_URL) {
+    message("Scraping ", Season, ": ", Race_URL)
+    Sys.sleep(0.5)
+    tryCatch(
+      list(data = get_race_results(Race_URL, Season), error = NA_character_),
+      error = function(e) {
+        warning(conditionMessage(e))
+        list(data = NULL, error = conditionMessage(e))
+      }
+    )
+  }
+)
+
+race_results <- map_dfr(race_data, "data")
+failed_races <- race_urls %>%
+  mutate(Error = map_chr(race_data, "error")) %>%
+  filter(!is.na(Error))
+
+# Review unrecognized Time/Retired values before treating the output as complete
+review_statuses <- race_results %>%
+  filter(Status == "Review") %>%
+  count(Time_Retired, sort = TRUE)
+
+print(failed_races)
+print(review_statuses)
+```
+
+```{r}
+# Aggregate driver-level results into constructor-season counts
+constructor_retirements <- race_results %>%
+  group_by(Season, Team) %>%
+  summarise(
+    Race_Starts = sum(Status != "DNS"),
+    DNF_Count = sum(DNF),
+    DNS_Count = sum(DNS),
+    DNF_Rate = if_else(Race_Starts > 0, DNF_Count / Race_Starts, NA_real_),
+    .groups = "drop"
+  ) %>%
+  arrange(Season, Team)
+
+print(constructor_retirements)
+```
+
+```{r}
+# Validate scraped results before exporting
+errors <- character()
+
+# Check for failed race scrapes
+if (nrow(failed_races) > 0) {
+  errors <- c(
+    errors,
+    paste("Failed race scrapes:", nrow(failed_races))
+  )
+
+  cat("\nFailed Race Scrapes:\n")
+  print(failed_races, n = Inf)
+}
+
+# Check for unrecognized retirement statuses
+if (nrow(review_statuses) > 0) {
+  errors <- c(
+    errors,
+    paste("Unrecognized retirement statuses:", nrow(review_statuses))
+  )
+
+  cat("\nUnrecognized Retirement Statuses:\n")
+  print(review_statuses, n = Inf)
+}
+
+# Check for missing seasons
+if (length(missing_seasons) > 0) {
+  errors <- c(
+    errors,
+    paste("Missing seasons:", paste(missing_seasons, collapse = ", "))
+  )
+}
+
+# Stop export if any validation checks fail
+if (length(errors) > 0) {
+  stop(
+    paste(
+      "Data validation failed. Export cancelled.",
+      paste0("- ", errors, collapse = "\n"),
+      sep = "\n"
+    ),
+    call. = FALSE
+  )
+}
+
+# Export raw and aggregated results
+dir.create("Data_Files", showWarnings = FALSE, recursive = TRUE)
+
+write_csv(race_results, "Data_Files/race_retirement_results.csv")
+write_csv(constructor_retirements, "Data_Files/constructor_dnfs.csv")
+
+# Confirm successful export
+message("All validation checks passed. Files exported successfully.")
+```
+
+**Interpretation:** `DNF_Count` counts driver entries whose `Time/Retired` field is exactly `DNF`; `DNS_Count` counts entries exactly labeled `DNS`. `Race_Starts` is a driver-start count, not the number of Grands Prix. `DNF_Rate` is the proportion of driver starts ending in a reported DNF. Historical race tables may use other retirement descriptions, so review the status classifications before relying on a multi-decade series.

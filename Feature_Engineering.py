@@ -8,8 +8,7 @@ import os
 # Load raw dataset
 # ============================================================================
 raw_data_2027 = pd.read_csv("Data_Files/raw_data_2027.csv")
-race_starts = pd.read_csv("Data_Files/race_starts.csv")
-laps_completed = pd.read_csv("Data_Files/laps_completed.csv")
+driver_data = pd.read_csv("Data_Files/driver_web_scraped.csv")
 
 # ============================================================================
 # Replace identifying columns with single composite ID
@@ -38,33 +37,29 @@ raw_data_2027 = process_id_column(raw_data_2027, id_cols)
 # ============================================================================
 
 # ----------------------------------------------------------------------------
-# 1) Prepare supplementary tables
+# 1) Prepare supplementary data
 # ----------------------------------------------------------------------------
 
-race_starts["Race_Starts"] = pd.to_numeric(
-    race_starts["Race_Starts"],
-    errors="coerce"
-).fillna(0)
+features = ["Race_Starts", "Laps_Completed"]
 
-race_starts["Year"] = race_starts["Year"].astype(int)
+driver_data = driver_data.copy()
 
-laps_completed["Laps_Completed"] = pd.to_numeric(
-    laps_completed["Laps_Completed"],
-    errors="coerce"
-).fillna(0)
+driver_data["Year"] = driver_data["Year"].astype(int)
 
-laps_completed["Year"] = laps_completed["Year"].astype(int)
+for col in features:
+    driver_data[col] = pd.to_numeric(
+        driver_data[col],
+        errors="raise"
+    )
+
+# Validate supplementary data
+assert not driver_data.duplicated(["Driver", "Year"]).any()
+assert not driver_data[["Driver", "Year"] + features].isna().any().any()
 
 # ----------------------------------------------------------------------------
-# 2) Feature configuration
+# 2) Output containers
 # ----------------------------------------------------------------------------
 
-features = [
-    ("Race_Starts", race_starts),
-    ("Laps_Completed", laps_completed)
-]
-
-# output containers
 results = {
     "A_total": {},
     "B_total": {},
@@ -76,50 +71,44 @@ results = {
 # 3) Feature engineering loop
 # ----------------------------------------------------------------------------
 
-for value_col, stat_long in features:
+for driver_prefix in ["A", "B"]:
 
-    for driver_prefix in ["A", "B"]:
+    driver_col = f"Driver_{driver_prefix}"
 
-        driver_col = f"Driver_{driver_prefix}"
+    # ------------------------------
+    # Merge supplementary data
+    # ------------------------------
+    tmp = raw_data_2027[["ID", "Season", driver_col]].merge(
+        driver_data,
+        left_on=driver_col,
+        right_on="Driver",
+        how="left"
+    )
 
-        # ------------------------------
-        # Merge supplementary data
-        # ------------------------------
-        tmp = raw_data_2027.merge(
-            stat_long,
-            left_on=driver_col,
-            right_on="Driver",
-            how="left"
-        )
+    # ------------------------------
+    # Career before current season
+    # ------------------------------
+    tmp_total = tmp[tmp["Year"] < tmp["Season"]]
 
-        # ------------------------------
-        # TOTAL (career before season)
-        # ------------------------------
-        tmp_total = tmp[tmp["Year"] < tmp["Season"]]
+    results[f"{driver_prefix}_total"] = (
+        tmp_total
+        .groupby("ID")[features]
+        .sum()
+    )
 
-        total = (
-            tmp_total
-            .groupby("ID")[value_col]
-            .sum()
-        )
+    # ------------------------------
+    # Prior 3 Seasons
+    # ------------------------------
+    tmp_3s = tmp[
+        (tmp["Year"] < tmp["Season"]) &
+        (tmp["Year"] >= tmp["Season"] - 3)
+    ]
 
-        results[f"{driver_prefix}_total"][value_col] = total
-
-        # ------------------------------
-        # Prior 3 Seasons
-        # ------------------------------
-        tmp_3s = tmp[
-            (tmp["Year"] < tmp["Season"]) &
-            (tmp["Year"] >= tmp["Season"] - 3)
-        ]
-
-        window_3s = (
-            tmp_3s
-            .groupby("ID")[value_col]
-            .sum()
-        )
-
-        results[f"{driver_prefix}_3s"][value_col] = window_3s
+    results[f"{driver_prefix}_3s"] = (
+        tmp_3s
+        .groupby("ID")[features]
+        .sum()
+    )
 
 # ----------------------------------------------------------------------------
 # 4) Build final dataframe
@@ -127,25 +116,17 @@ for value_col, stat_long in features:
 
 df = raw_data_2027.copy()
 
-df["Driver_Lineup_Career_Race_Starts"] = (
-    results["A_total"]["Race_Starts"].reindex(df["ID"]).fillna(0).values +
-    results["B_total"]["Race_Starts"].reindex(df["ID"]).fillna(0).values
-)
+for value_col in features:
 
-df["Driver_Lineup_3_Season_Race_Starts"] = (
-    results["A_3s"]["Race_Starts"].reindex(df["ID"]).fillna(0).values +
-    results["B_3s"]["Race_Starts"].reindex(df["ID"]).fillna(0).values
-)
+    df[f"Driver_Lineup_Career_{value_col}"] = (
+        results["A_total"][value_col].reindex(df["ID"]).fillna(0).values +
+        results["B_total"][value_col].reindex(df["ID"]).fillna(0).values
+    )
 
-df["Driver_Lineup_Career_Laps_Completed"] = (
-    results["A_total"]["Laps_Completed"].reindex(df["ID"]).fillna(0).values +
-    results["B_total"]["Laps_Completed"].reindex(df["ID"]).fillna(0).values
-)
-
-df["Driver_Lineup_3_Season_Laps_Completed"] = (
-    results["A_3s"]["Laps_Completed"].reindex(df["ID"]).fillna(0).values +
-    results["B_3s"]["Laps_Completed"].reindex(df["ID"]).fillna(0).values
-)
+    df[f"Driver_Lineup_3_Season_{value_col}"] = (
+        results["A_3s"][value_col].reindex(df["ID"]).fillna(0).values +
+        results["B_3s"][value_col].reindex(df["ID"]).fillna(0).values
+    )
 
 # ----------------------------------------------------------------------------
 # 5) Cleanup
