@@ -1,0 +1,321 @@
+Constructor_Lineage_ID,Season,Team
+1,1997,Ferrari
+2,1997,McLaren Mercedes
+3,1997,Williams Renault
+4,1997,Sauber Petronas
+5,1997,Tyrrell Ford
+6,1997,Benetton Renault
+7,1997,Jordan Peugeot
+8,1997,Stewart Ford
+9,1997,Minardi Hart
+11,1997,Arrows Yamaha
+12,1997,Prost Mugen Honda
+1,1998,Ferrari
+2,1998,McLaren Mercedes
+3,1998,Williams Mecachrome
+4,1998,Sauber Petronas
+5,1998,Tyrrell Ford
+6,1998,Benetton Playlife
+7,1998,Jordan Mugen Honda
+8,1998,Stewart Ford
+9,1998,Minardi Ford
+11,1998,Arrows
+12,1998,Prost Peugeot
+1,1999,Ferrari
+2,1999,McLaren Mercedes
+3,1999,Williams Supertec
+4,1999,Sauber Petronas
+5,1999,BAR Supertec
+6,1999,Benetton Playlife
+7,1999,Jordan Mugen Honda
+8,1999,Stewart Ford
+9,1999,Minardi Ford
+11,1999,Arrows
+12,1999,Prost Peugeot
+1,2000,Ferrari
+2,2000,McLaren Mercedes
+3,2000,Williams BMW
+4,2000,Sauber Petronas
+5,2000,BAR Honda
+6,2000,Benetton Playlife
+7,2000,Jordan Mugen Honda
+8,2000,Jaguar Cosworth
+9,2000,Minardi Fondmetal
+11,2000,Arrows Supertec
+12,2000,Prost Peugeot
+1,2001,Ferrari
+2,2001,McLaren Mercedes
+3,2001,Williams BMW
+4,2001,Sauber Petronas
+5,2001,BAR Honda
+6,2001,Benetton Renault
+7,2001,Jordan Honda
+8,2001,Jaguar Cosworth
+9,2001,Minardi European
+11,2001,Arrows Asiatech
+12,2001,Prost Acer
+1,2002,Ferrari
+2,2002,McLaren Mercedes
+3,2002,Williams BMW
+4,2002,Sauber Petronas
+5,2002,BAR Honda
+6,2002,Renault
+7,2002,Jordan Honda
+8,2002,Jaguar Cosworth
+9,2002,Minardi Asiatech
+11,2002,Arrows Cosworth
+13,2002,Toyota
+1,2003,Ferrari
+2,2003,McLaren Mercedes
+3,2003,Williams BMW
+4,2003,Sauber Petronas
+5,2003,BAR Honda
+6,2003,Renault
+7,2003,Jordan Ford
+8,2003,Jaguar Cosworth
+9,2003,Minardi Cosworth
+13,2003,Toyota
+1,2004,Ferrari
+2,2004,McLaren Mercedes
+3,2004,Williams BMW
+4,2004,Sauber Petronas
+5,2004,BAR Honda
+6,2004,Renault
+7,2004,Jordan Ford
+8,2004,Jaguar Cosworth
+9,2004,Minardi Cosworth
+13,2004,Toyota
+1,2005,Ferrari
+2,2005,McLaren Mercedes
+3,2005,Williams BMW
+4,2005,Sauber Petronas
+5,2005,BAR Honda
+6,2005,Renault
+7,2005,Jordan Toyota
+8,2005,RBR Cosworth
+9,2005,Minardi Cosworth
+13,2005,Toyota
+1,2006,Ferrari
+2,2006,McLaren Mercedes
+3,2006,Williams Cosworth
+4,2006,Sauber BMW
+5,2006,Honda
+6,2006,Renault
+7,2006,MF1 Toyota
+8,2006,RBR Ferrari
+9,2006,STR Cosworth
+13,2006,Toyota
+14,2006,Super Aguri Honda
+1,2007,Ferrari
+2,2007,McLaren Mercedes
+3,2007,Williams Toyota
+4,2007,Sauber BMW
+5,2007,Honda
+6,2007,Renault
+7,2007,Spyker Ferrari
+8,2007,Red Bull Renault
+9,2007,STR Ferrari
+13,2007,Toyota
+14,2007,Super Aguri Honda
+1,2008,Ferrari
+2,2008,McLaren Mercedes
+3,2008,Williams Toyota
+4,2008,Sauber BMW
+5,2008,Honda
+6,2008,Renault
+7,2008,Force India Ferrari
+8,2008,Red Bull Renault
+9,2008,STR Ferrari
+13,2008,Toyota
+14,2008,Super Aguri Honda
+1,2009,Ferrari
+2,2009,McLaren Mercedes
+3,2009,Williams Toyota
+4,2009,Sauber BMW
+5,2009,Brawn Mercedes
+6,2009,Renault
+7,2009,Force India Mercedes
+8,2009,RBR Renault
+9,2009,STR Ferrari
+13,2009,Toyota
+1,2010,Ferrari
+2,2010,McLaren Mercedes
+3,2010,Williams Cosworth
+4,2010,Sauber Ferrari
+5,2010,Mercedes
+6,2010,Renault
+7,2010,Force India Mercedes
+8,2010,RBR Renault
+9,2010,STR Ferrari
+10,2010,Lotus Cosworth
+15,2010,Virgin Cosworth
+16,2010,HRT Cosworth
+1,2011,Ferrari
+2,2011,McLaren Mercedes
+3,2011,Williams Cosworth
+4,2011,Sauber Ferrari
+5,2011,Mercedes
+6,2011,Renault
+7,2011,Force India Mercedes
+8,2011,Red Bull Racing Renault
+9,2011,STR Ferrari
+10,2011,Lotus Renault
+15,2011,Virgin Cosworth
+16,2011,HRT Cosworth
+1,2012,Ferrari
+2,2012,McLaren Mercedes
+3,2012,Williams Renault
+4,2012,Sauber Ferrari
+5,2012,Mercedes
+6,2012,Lotus Renault
+7,2012,Force India Mercedes
+8,2012,Red Bull Racing Renault
+9,2012,STR Ferrari
+10,2012,Caterham Renault
+15,2012,Marussia Cosworth
+16,2012,HRT Cosworth
+1,2013,Ferrari
+2,2013,McLaren Mercedes
+3,2013,Williams Renault
+4,2013,Sauber Ferrari
+5,2013,Mercedes
+6,2013,Lotus Renault
+7,2013,Force India Mercedes
+8,2013,Red Bull Racing Renault
+9,2013,STR Ferrari
+10,2013,Caterham Renault
+15,2013,Marussia Cosworth
+1,2014,Ferrari
+2,2014,McLaren Mercedes
+3,2014,Williams Mercedes
+4,2014,Sauber Ferrari
+5,2014,Mercedes
+6,2014,Lotus Renault
+7,2014,Force India Mercedes
+8,2014,Red Bull Racing Renault
+9,2014,STR Renault
+10,2014,Caterham Renault
+15,2014,Marussia Ferrari
+1,2015,Ferrari
+2,2015,McLaren Honda
+3,2015,Williams Mercedes
+4,2015,Sauber Ferrari
+5,2015,Mercedes
+6,2015,Lotus Mercedes
+7,2015,Force India Mercedes
+8,2015,Red Bull Racing Renault
+9,2015,STR Renault
+15,2015,Marussia Ferrari
+1,2016,Ferrari
+2,2016,McLaren Honda
+3,2016,Williams Mercedes
+4,2016,Sauber Ferrari
+5,2016,Mercedes
+6,2016,Renault
+7,2016,Force India Mercedes
+8,2016,Red Bull Racing TAG Heuer
+9,2016,Toro Rosso Ferrari
+15,2016,MRT Mercedes
+17,2016,Haas Ferrari
+1,2017,Ferrari
+2,2017,McLaren Honda
+3,2017,Williams Mercedes
+4,2017,Sauber Ferrari
+5,2017,Mercedes
+6,2017,Renault
+7,2017,Force India Mercedes
+8,2017,Red Bull Racing TAG Heuer
+9,2017,Toro Rosso
+17,2017,Haas Ferrari
+1,2018,Ferrari
+2,2018,McLaren Renault
+3,2018,Williams Mercedes
+4,2018,Sauber Ferrari
+5,2018,Mercedes
+6,2018,Renault
+7,2018,Force India Mercedes
+7,2018,Force India Sahara
+8,2018,Red Bull Racing TAG Heuer
+9,2018,Scuderia Toro Rosso Honda
+17,2018,Haas Ferrari
+1,2019,Ferrari
+2,2019,McLaren Renault
+3,2019,Williams Mercedes
+4,2019,Alfa Romeo Racing Ferrari
+5,2019,Mercedes
+6,2019,Renault
+7,2019,Racing Point BWT Mercedes
+8,2019,Red Bull Racing Honda
+9,2019,Scuderia Toro Rosso Honda
+17,2019,Haas Ferrari
+1,2020,Ferrari
+2,2020,McLaren Renault
+3,2020,Williams Mercedes
+4,2020,Alfa Romeo Racing Ferrari
+5,2020,Mercedes
+6,2020,Renault
+7,2020,Racing Point BWT Mercedes
+8,2020,Red Bull Racing Honda
+9,2020,AlphaTauri Honda
+17,2020,Haas Ferrari
+1,2021,Ferrari
+2,2021,McLaren Mercedes
+3,2021,Williams Mercedes
+4,2021,Alfa Romeo Racing Ferrari
+5,2021,Mercedes
+6,2021,Alpine Renault
+7,2021,Aston Martin Mercedes
+8,2021,Red Bull Racing Honda
+9,2021,AlphaTauri Honda
+17,2021,Haas Ferrari
+1,2022,Ferrari
+2,2022,McLaren Mercedes
+3,2022,Williams Mercedes
+4,2022,Alfa Romeo Ferrari
+5,2022,Mercedes
+6,2022,Alpine Renault
+7,2022,Aston Martin Aramco Mercedes
+8,2022,Red Bull Racing RBPT
+9,2022,AlphaTauri RBPT
+17,2022,Haas Ferrari
+1,2023,Ferrari
+2,2023,McLaren Mercedes
+3,2023,Williams Mercedes
+4,2023,Alfa Romeo Ferrari
+5,2023,Mercedes
+6,2023,Alpine Renault
+7,2023,Aston Martin Aramco Mercedes
+8,2023,Red Bull Racing Honda RBPT
+9,2023,AlphaTauri Honda RBPT
+17,2023,Haas Ferrari
+1,2024,Ferrari
+2,2024,McLaren Mercedes
+3,2024,Williams Mercedes
+4,2024,Kick Sauber Ferrari
+5,2024,Mercedes
+6,2024,Alpine Renault
+7,2024,Aston Martin Aramco Mercedes
+8,2024,Red Bull Racing Honda RBPT
+9,2024,RB Honda RBPT
+17,2024,Haas Ferrari
+1,2025,Ferrari
+2,2025,McLaren
+3,2025,Williams
+4,2025,Kick Sauber
+5,2025,Mercedes
+6,2025,Alpine
+7,2025,Aston Martin
+8,2025,Red Bull Racing
+9,2025,Racing Bulls
+17,2025,Haas F1 Team
+1,2026,Ferrari
+2,2026,McLaren
+3,2026,Williams
+4,2026,Audi
+5,2026,Mercedes
+6,2026,Alpine
+7,2026,Aston Martin
+8,2026,Red Bull Racing
+9,2026,Racing Bulls
+17,2026,Haas F1 Team
+18,2026,Cadillac

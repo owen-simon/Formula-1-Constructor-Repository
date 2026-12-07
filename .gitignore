@@ -27,6 +27,7 @@ Thumbs.db
 *.csv
 !raw_data_2027.csv
 !driver_web_scraped.csv
+!Constructor_Lineage_Mapping.csv
 
 # Excel
 *.xlsx
