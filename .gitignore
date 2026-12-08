@@ -24,11 +24,12 @@ Thumbs.db
 *.log
 
 # Data outputs
+Data_Files/Raw_Data
 *.csv
-!raw_data_2027.csv
-!driver_web_scraped.csv
-!Constructor_Lineage_Mapping.csv
 
-# Excel
+# Excel documents
 *.xlsx
 !Data_Dictionary.xlsx
+
+# Markdown documents
+Driver_Level_Web_Scraping.qmd

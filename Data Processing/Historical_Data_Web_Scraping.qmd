@@ -1,0 +1,561 @@
+---
+title: "Formula One Historical Web Scraping"
+format: html
+execute:
+  warning: true
+  message: false
+---
+
+## Introduction
+
+This document collects raw historical Formula One results from the official Formula One website for the 1984 through 2026 seasons. The historical starting year supports the calculation of driver experience and prior-season performance measures for modeling beginning in 1997.
+
+The collection includes seasonal race summaries, available Grand Prix session results, and seasonal driver and constructor championship standings. Individual tables are retained as extracted character data, with season, race and source identifiers stored separately in collection logs. No cleaning, imputation, merging of source tables or standardization of historical column names is performed here.
+
+Collection diagnostics identify unsuccessful requests and gaps in coverage. The raw archive is saved as an RDS file for subsequent historical data processing. It is a serialized R archive, not a relational database. Individual driver and constructor detail pages, telemetry and other website sections are outside the current collection scope.
+
+## Setup 
+
+### Load Packages
+
+```{r}
+# Load packages
+library(rvest)
+library(dplyr)
+library(purrr)
+library(stringr)
+library(future)
+library(furrr)
+library(httr2)
+library(tidyr)
+```
+
+### Configuration Settings
+
+```{r}
+start_year <- 1984
+end_year <- 2026
+
+base_url <- "https://www.formula1.com"
+
+workers <- 3
+request_timeout <- 30
+max_attempts <- 3
+request_delay <- 0.5
+
+output_dir <- file.path("Data_Files", "Raw_Data")
+
+dir.create(
+  output_dir,
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+```
+
+### Parallel Processing
+
+```{r}
+plan(
+  multisession,
+  workers = workers
+)
+
+cat("Parallel workers:", future::nbrOfWorkers(), "\n")
+```
+
+## Web Scraping Functions
+
+### Retrieve HTML Pages
+
+```{r}
+# Function to retrieve HTML pages
+retrieve_html <- function(url) {
+
+  Sys.sleep(request_delay)
+
+  response <- request(url) |>
+    req_timeout(request_timeout) |>
+    req_retry(
+      max_tries = max_attempts,
+      retry_on_failure = TRUE
+    ) |>
+    req_perform()
+
+  read_html(resp_body_string(response))
+}
+```
+
+### Extract Raw Results Tables
+
+```{r}
+extract_table <- function(page, url) {
+  table <- html_element(page, "table")
+  if (inherits(table, "xml_missing")) {
+    stop("No results table found: ", url)
+  }
+  results <- html_table(table, convert = FALSE)
+  if (nrow(results) == 0L) stop("Empty results table: ", url)
+  results
+}
+```
+
+### Retrieve Race URLs and Seasonal Race Summaries
+
+```{r}
+# Function to retrieve race URLs from a seasonal results page
+scrape_season <- function(year) {
+
+  url <- paste0(
+    base_url,
+    "/en/results/",
+    year,
+    "/races"
+  )
+
+  page <- retrieve_html(url)
+  summary <- extract_table(page, url)
+
+  race_links <- page |>
+    html_elements("table tbody tr td:first-child a") |>
+    html_attr("href")
+
+  if (length(race_links) == 0 || anyNA(race_links)) {
+    stop("Unable to retrieve race URLs from: ", url)
+  }
+
+  race_urls <- unique(
+    xml2::url_absolute(race_links, base_url)
+  )
+
+  race_info <- str_match(
+    race_urls,
+    "/results/(\\d{4})/races/(\\d+)/([^/]+)/"
+  )
+
+  if (anyNA(race_info[, 2:4])) {
+    stop("Unable to extract race information for: ", year)
+  }
+
+  races <- tibble(
+    Season = as.integer(race_info[, 2]),
+    Race_ID = as.integer(race_info[, 3]),
+    Grand_Prix = race_info[, 4],
+    Race_URL = race_urls
+  )
+
+  if (any(races$Season != year)) stop("Unexpected season: ", url)
+  list(Races = races, Results = summary)
+}
+```
+
+### Discover Available Session URLs
+
+```{r}
+# Function to discover available Grand Prix sessions
+discover_sessions <- function(race_url) {
+
+  page <- retrieve_html(race_url)
+
+  race_base <- str_remove(
+    race_url,
+    "/race-result/?$"
+  )
+
+  session_links <- page |>
+    html_elements("a") |>
+    html_attr("href")
+
+  session_links <- session_links[!is.na(session_links)]
+
+  session_urls <- xml2::url_absolute(
+    session_links,
+    base_url
+  )
+
+  session_urls <- session_urls[
+    startsWith(session_urls, paste0(race_base, "/"))
+  ]
+
+  session_urls <- str_remove(session_urls, "[?#].*$")
+  session_urls <- str_remove(session_urls, "/$")
+
+  session_urls <- unique(str_remove(c(race_url, session_urls), "/$"))
+
+  tibble(
+    Session = substring(
+      session_urls,
+      nchar(race_base) + 2
+    ),
+    Session_URL = session_urls
+  ) |>
+    distinct()
+}
+```
+
+### Scrape Individual Session Results
+
+```{r}
+# Function to scrape an individual session results table
+scrape_session <- function(url, season, race_id, session) {
+
+  page <- retrieve_html(url)
+
+  extract_table(page, url)
+}
+```
+
+```{r}
+safe_scrape_session <- safely(scrape_session)
+```
+
+### Scrape All Sessions for an Individual Grand Prix
+
+```{r}
+# Function to scrape all sessions for a Grand Prix
+scrape_grand_prix <- function(season, race_id, race_url) {
+
+  sessions <- discover_sessions(race_url)
+
+  sessions |>
+    mutate(
+      Season = season,
+      Race_ID = race_id,
+      Scraped = map2(
+        Session_URL,
+        Session,
+        function(url, session) {
+          safe_scrape_session(
+            url = url,
+            season = season,
+            race_id = race_id,
+            session = session
+          )
+        }
+      ),
+      Results = map(Scraped, "result"),
+      Error = map_chr(
+        Scraped,
+        function(x) {
+          if (is.null(x$error)) {
+            NA_character_
+          } else {
+            conditionMessage(x$error)
+          }
+        }
+      ),
+      Status = if_else(
+        is.na(Error),
+        "Success",
+        "Failed"
+      ),
+      Rows = map_int(
+        Results,
+        function(x) {
+          if (is.null(x)) 0L else nrow(x)
+        }
+      )
+    ) |>
+    select(
+      Season,
+      Race_ID,
+      Session,
+      Session_URL,
+      Status,
+      Rows,
+      Error,
+      Results
+    )
+}
+```
+
+### Classify Session Types
+
+```{r}
+# Function to classify session types
+classify_session <- function(session) {
+
+  case_when(
+    str_detect(session, "^practice") ~ "Practice_Results",
+    str_detect(session, "^qualifying") ~ "Qualifying_Results",
+    session == "starting-grid" ~ "Starting_Grid",
+    session == "race-result" ~ "Race_Results",
+    session == "fastest-laps" ~ "Fastest_Laps",
+    session == "pit-stop-summary" ~ "Pit_Stop_Summary",
+    str_detect(session, "^sprint-qualifying") ~ "Sprint_Qualifying",
+    str_detect(session, "^sprint-shootout") ~ "Sprint_Qualifying",
+    session == "sprint-grid" ~ "Sprint_Starting_Grid",
+    session %in% c("sprint-results", "sprint-result") ~ "Sprint_Results",
+    TRUE ~ "Other"
+  )
+}
+```
+
+### Scrape Championship Standings
+
+```{r}
+scrape_standings <- function(year, category = c("drivers", "team")) {
+  category <- match.arg(category)
+  url <- paste0(base_url, "/en/results/", year, "/", category)
+  extract_table(retrieve_html(url), url)
+}
+
+safe_scrape_season <- safely(scrape_season)
+safe_scrape_grand_prix <- safely(scrape_grand_prix)
+safe_scrape_standings <- safely(scrape_standings)
+
+# Convert safe request results into a collection log.
+request_error <- function(x) {
+  if (is.null(x$error)) NA_character_ else conditionMessage(x$error)
+}
+
+make_table_log <- function(jobs, scraped) {
+  jobs |>
+    mutate(
+      Results = map(scraped, "result"),
+      Error = map_chr(scraped, request_error),
+      Status = if_else(is.na(Error), "Success", "Failed"),
+      Rows = map_int(Results, ~ if (is.null(.x)) 0L else nrow(.x))
+    )
+}
+```
+
+## Collect Historical Data
+
+### Collect Seasonal Race Summaries and Grand Prix URLs
+
+```{r}
+start_time <- Sys.time()
+season_jobs <- tibble(
+  Season = start_year:end_year,
+  Source_URL = paste0(base_url, "/en/results/", Season, "/races")
+)
+season_scraped <- future_map(
+  season_jobs$Season, safe_scrape_season, .progress = TRUE
+)
+season_log <- season_jobs |>
+  mutate(
+    Results = map(season_scraped, ~ .x$result$Results),
+    Error = map_chr(season_scraped, request_error),
+    Status = if_else(is.na(Error), "Success", "Failed"),
+    Rows = map_int(Results, ~ if (is.null(.x)) 0L else nrow(.x))
+  )
+grand_prix <- bind_rows(
+  tibble(Season = integer(), Race_ID = integer(),
+         Grand_Prix = character(), Race_URL = character()),
+  bind_rows(map(season_scraped, ~ .x$result$Races))
+) |> arrange(Season, Race_ID)
+
+print(season_log |> select(-Results), n = Inf)
+```
+
+### Collect Grand Prix Session Results
+
+```{r}
+grand_prix_scraped <- future_pmap(
+  list(season = grand_prix$Season, race_id = grand_prix$Race_ID,
+       race_url = grand_prix$Race_URL),
+  safe_scrape_grand_prix, .progress = TRUE
+)
+grand_prix_log <- grand_prix |>
+  mutate(
+    Error = map_chr(grand_prix_scraped, request_error),
+    Status = if_else(is.na(Error), "Success", "Failed")
+  )
+session_results <- bind_rows(
+  tibble(Season = integer(), Race_ID = integer(), Session = character(),
+         Session_URL = character(), Status = character(), Rows = integer(),
+         Error = character(), Results = list()),
+  bind_rows(map(grand_prix_scraped, "result"))
+) |>
+  mutate(Session_Type = classify_session(Session)) |>
+  arrange(Season, Race_ID, Session)
+```
+
+### Collect Driver and Constructor Standings
+
+```{r}
+standings_jobs <- crossing(
+  Season = start_year:end_year, Category = c("drivers", "team")
+) |>
+  mutate(Source_URL = paste0(base_url, "/en/results/", Season, "/", Category))
+standings_scraped <- future_pmap(
+  list(standings_jobs$Season, standings_jobs$Category),
+  safe_scrape_standings, .progress = TRUE
+)
+standings_log <- make_table_log(standings_jobs, standings_scraped)
+```
+
+### End Parallel Processing
+
+```{r}
+plan(sequential)
+```
+
+## Save Raw Historical Data
+
+The raw historical data is saved immediately following collection to preserve the original source tables, collection metadata, and request diagnostics. Saving the archive before validation prevents the need to repeat the scraping process if an error occurs during subsequent validation procedures.
+
+```{r}
+raw_data <- list(
+  Metadata = list(
+    Start_Year = start_year,
+    End_Year = end_year,
+    Base_URL = base_url,
+    Collected_At = Sys.time()
+  ),
+  Season_Results = season_log,
+  Grand_Prix = grand_prix,
+  Grand_Prix_Log = grand_prix_log,
+  Session_Results = session_results,
+  Standings_Log = standings_log
+)
+
+saveRDS(
+  raw_data,
+  file.path(output_dir, "Historical_Data.rds")
+)
+```
+
+## Validate Data Collection
+
+These checks assess collection coverage, not the accuracy or analytical suitability of individual source rows. Missing sessions may reflect historical reporting practices or failed requests.
+
+### Failed Requests
+
+```{r}
+failed_seasons <- season_log |> filter(Status == "Failed") |> select(-Results)
+failed_grand_prix <- grand_prix_log |> filter(Status == "Failed")
+failed_sessions <- session_results |> filter(Status == "Failed") |> select(-Results)
+failed_standings <- standings_log |> filter(Status == "Failed") |> select(-Results)
+print(failed_seasons, n = Inf)
+print(failed_grand_prix, n = Inf)
+print(failed_sessions, n = Inf)
+print(failed_standings, n = Inf)
+```
+
+### Annual Coverage
+
+```{r}
+annual_coverage <- season_jobs |>
+  select(Season) |>
+  left_join(season_log |> select(Season, Race_Summary_Rows = Rows), by = "Season") |>
+  left_join(grand_prix |> count(Season, name = "Grand_Prix_Count"), by = "Season") |>
+  left_join(
+    session_results |> filter(Status == "Success") |>
+      count(Season, Session_Type) |>
+      pivot_wider(names_from = Session_Type, values_from = n, values_fill = 0),
+    by = "Season"
+  ) |>
+  left_join(
+    standings_log |> select(Season, Category, Rows) |>
+      mutate(Category = recode(Category, drivers = "Driver_Standings_Rows",
+                               team = "Constructor_Standings_Rows")) |>
+      pivot_wider(names_from = Category, values_from = Rows, values_fill = 0),
+    by = "Season"
+  ) |>
+  mutate(across(-Season, ~ replace_na(.x, 0L)))
+print(annual_coverage, n = Inf, width = Inf)
+
+# Compare the number of discovered races with the seasonal summary row count.
+race_count_mismatches <- annual_coverage |>
+  filter(Race_Summary_Rows != Grand_Prix_Count)
+print(race_count_mismatches, n = Inf)
+```
+
+### Missing Session Tables
+
+```{r}
+missing_essential_sessions <- crossing(
+  grand_prix, Session_Type = c("Race_Results", "Starting_Grid")
+) |>
+  anti_join(session_results |> filter(Status == "Success"),
+            by = c("Season", "Race_ID", "Session_Type"))
+missing_fastest_laps <- grand_prix |>
+  anti_join(session_results |> filter(Status == "Success", Session_Type == "Fastest_Laps"),
+            by = c("Season", "Race_ID"))
+print(missing_essential_sessions, n = Inf)
+print(missing_fastest_laps, n = Inf)
+```
+
+Fastest lap results were unavailable for three Grand Prix:
+
+- 2021 Belgian Grand Prix
+- 2023 Monaco Grand Prix
+- 2023 Dutch Grand Prix
+
+The absence of fastest lap results for the 2021 Belgian Grand Prix is attributable to the absence of competitive racing laps. Manual verification indicated that fastest lap results for the 2023 Monaco and Dutch Grand Prix were unavailable on the official Formula One website, representing gaps in the source data.
+
+### Duplicate Identifiers and Unclassified Sessions
+
+```{r}
+duplicate_races <- grand_prix |> count(Season, Race_ID) |> filter(n > 1)
+duplicate_sessions <- session_results |> count(Season, Race_ID, Session) |> filter(n > 1)
+duplicate_standings <- standings_log |> count(Season, Category) |> filter(n > 1)
+unclassified_sessions <- session_results |> filter(Session_Type == "Other") |>
+  count(Session, Status)
+print(duplicate_races, n = Inf)
+print(duplicate_sessions, n = Inf)
+print(duplicate_standings, n = Inf)
+print(unclassified_sessions, n = Inf)
+```
+
+## Validation Summary
+
+```{r}
+validation_summary <- tibble(
+  Validation_Check = c("Failed seasonal race pages", "Failed Grand Prix discovery",
+    "Failed session tables", "Failed standings tables", "Race count mismatches",
+    "Missing essential sessions", "Missing fastest lap tables", "Duplicate race identifiers",
+    "Duplicate session identifiers", "Duplicate standings identifiers"),
+  Observations = c(nrow(failed_seasons), nrow(failed_grand_prix),
+    nrow(failed_sessions), nrow(failed_standings), nrow(race_count_mismatches),
+    nrow(missing_essential_sessions), nrow(missing_fastest_laps), nrow(duplicate_races),
+    nrow(duplicate_sessions), nrow(duplicate_standings))
+)
+print(validation_summary, n = Inf)
+```
+
+## Update Raw Historical Data Archive
+
+The raw historical data archive is updated to include collection validation results, annual coverage statistics, and detailed validation findings. All original source tables and request diagnostics are retained without modification.
+
+Nonzero validation counts do not prevent the archive from being saved but should be reviewed before subsequent data processing.
+
+Historical table structures, data types, missing values, duplicate observations, and relationships between datasets will be examined in a separate data processing document.
+
+```{r}
+raw_data$Validation_Summary <- validation_summary
+raw_data$Annual_Coverage <- annual_coverage
+
+raw_data$Validation_Details <- list(
+  Race_Count_Mismatches = race_count_mismatches,
+  Missing_Essential_Sessions = missing_essential_sessions,
+  Missing_Fastest_Laps = missing_fastest_laps,
+  Duplicate_Races = duplicate_races,
+  Duplicate_Sessions = duplicate_sessions,
+  Duplicate_Standings = duplicate_standings,
+  Unclassified_Sessions = unclassified_sessions
+)
+
+saveRDS(
+  raw_data,
+  file.path(output_dir, "Historical_Data.rds")
+)
+
+cat(
+  "Raw archive saved:",
+  file.path(output_dir, "Historical_Data.rds"),
+  "\n"
+)
+
+cat(
+  "Total processing duration (minutes):",
+  round(
+    as.numeric(
+      difftime(Sys.time(), start_time, units = "mins")
+    ),
+    2
+  ),
+  "\n"
+)
+```
