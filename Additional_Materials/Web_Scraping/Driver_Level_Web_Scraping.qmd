@@ -21,10 +21,8 @@ library(rvest)
 library(dplyr)
 library(purrr)
 library(stringr)
-library(stringi)
-library(future)
-library(furrr)
 library(httr2)
+library(readr)
 ```
 
 ## Configuration
