@@ -482,6 +482,32 @@ Race_Results <- Race_Results |>
   )
 ```
 
+#### Pit Stop Summary
+
+Pit stop information became avilable on the Formula One website beginning with the 1994 Pacific Grand Prix. 1983 had sparse pit stop sumaries, but it only included some names and did not retain useful information such as the lap the stop was conducted, the length of the stop, or the toptal time the driver spent in the pit throughout the race.
+
+```{r}
+# Extract pit stop summaries from 1994 onward
+Pit_Stop_Summary <- session_results |>
+  filter(
+    str_detect(Session, "pit-stop-summary"),
+    Season >= 1994
+  ) |>
+  select(Season, Race_ID, Results) |>
+  unnest(Results)
+```
+
+```{r}
+# Clean and standardize driver names
+Pit_Stop_Summary <- fix_names(Pit_Stop_Summary, Driver, Season)
+
+# Review unique winner names to verify cleaning results
+Pit_Stop_Summary |>
+  distinct(Driver) |>
+  arrange(Driver) |>
+  print(n = Inf)
+```
+
 
 ### Constructor Lineage ID Table
 
