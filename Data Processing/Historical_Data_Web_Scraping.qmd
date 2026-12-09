@@ -33,7 +33,7 @@ library(tidyr)
 ### Configuration Settings
 
 ```{r}
-start_year <- 1984
+start_year <- 1950
 end_year <- 2026
 
 base_url <- "https://www.formula1.com"
@@ -433,6 +433,8 @@ print(failed_sessions, n = Inf)
 print(failed_standings, n = Inf)
 ```
 
+The scraping validation identified eight failed requests for constructor standings between 1950 and 1957. These failures are expected because the Formula One World Constructors' Championship was not introduced until 1958. Therefore, no constructor standings are available for these seasons, and the missing results do not represent data collection errors.
+
 ### Annual Coverage
 
 ```{r}
@@ -514,6 +516,15 @@ validation_summary <- tibble(
 )
 print(validation_summary, n = Inf)
 ```
+
+As previously addressed, the eight failed standings tables correspond to seasons prior to 1958, when the Formula One World Constructors' Championship was introduced.
+
+The three race count mismatches result from duplicate race records on the /races pages of the official Formula One website for the following Grands Prix:
+- 1951 French Grand Prix
+- 1956 Argentine Grand Prix
+- 1957 British Grand Prix
+
+These discrepancies originate from the source website rather than the web scraping process. All remaining validation checks returned zero observations, indicating no additional detected issues with data collection, essential session coverage, or identifier uniqueness.
 
 ## Update Raw Historical Data Archive
 
