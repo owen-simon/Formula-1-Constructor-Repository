@@ -1,0 +1,617 @@
+---
+title: "Formula One Historical Data Quality Assessment"
+format: html
+execute:
+  warning: true
+  message: false
+---
+
+## Setup
+
+### Load and Inspect Data Ssets
+
+```{r}
+library(tidyverse)
+library(lubridate)
+library(stringr)
+
+# Load the historical dataset
+historical_data <- readRDS(
+  "Data_Files/Raw_Data/Historical_Data.rds"
+)
+
+# Inspect the top-level structure of the historical dataset
+str(historical_data, max.level = 1)
+```
+
+### Custom Functions
+
+#### Standardize Driver Columns
+
+```{r}
+# Define a reusable function to clean and standardize driver names
+fix_names <- function(df, name_col, season_col) {
+  df |>
+    mutate(
+      # Remove trailing three-letter driver abbreviations
+      # and normalize whitespace
+      {{ name_col }} := str_squish(
+        str_remove({{ name_col }}, "[A-Z]{3}$")
+      ),
+
+      # Resolve ambiguous driver names
+      {{ name_col }} := case_when(
+        {{ name_col }} == "Nelson Piquet" &
+          between({{ season_col }}, 1978, 1991) ~ "Nelson Piquet Sr.",
+
+        {{ name_col }} == "Nelson Piquet" &
+          between({{ season_col }}, 2008, 2009) ~ "Nelson Piquet Jr.",
+
+        TRUE ~ {{ name_col }}
+      )
+    )
+}
+```
+
+#### Standardize Time / Gap Columns
+
+```{r}
+# Define a reusable function to standardize session time gaps
+fix_time_gaps <- function(df, column) {
+  df |>
+    mutate(
+      {{ column }} := str_trim({{ column }}),
+
+      {{ column }} := case_when(
+        # Set the reference lap time to zero
+        str_detect({{ column }}, "^\\d+:\\d{2}\\.\\d+$") ~ "0.000",
+
+        # Remove the leading "+" and trailing "s"
+        str_detect({{ column }}, "^\\+\\d+\\.\\d+s$") ~
+          str_remove_all({{ column }}, "[+s]"),
+
+        # Assign NA to missing or unrecognized times
+        TRUE ~ NA_character_
+      )
+    )
+}
+```
+
+## Data Preparation
+
+### Grand Prix ID Table
+
+```{r}
+# Extract the season results object from the historical dataset
+Grand_Prix <- historical_data$Grand_Prix
+
+# Inspect the structure of the season results object
+str(Grand_Prix, max.level = 2)
+```
+
+```{r}
+Grand_Prix |>
+  select(Race_ID, Season, Grand_Prix) |>
+  rename(Grand_Prix_Title = Grand_Prix) |>
+  mutate(Grand_Prix_Title = str_replace_all(Grand_Prix_Title, "-", " "),
+         Grand_Prix_Title = str_to_title(Grand_Prix_Title)
+        )
+```
+
+### Seasonal Results Tables
+
+```{r}
+# Extract the season results object from the historical dataset
+season_results <- historical_data$Season_Results
+
+# Inspect the structure of the season results object
+str(season_results, max.level = 2)
+```
+
+```{r}
+# Extract the individual season result tables
+individual_season_results <- season_results$Results
+```
+
+#### Combine Seasonal Results Tables
+
+```{r}
+# Append the corresponding season to the date column of each individual season result table and convert to Date format.
+individual_season_results <- map2(
+  individual_season_results,
+  season_results$Season,
+  function(df, season) {
+    df |>
+      mutate(
+        Date = dmy(paste(Date, season)),
+        Season = season
+      )
+  }
+)
+
+# Combine individual season result tables into a single table and position the Season column first.
+Season_Results <- bind_rows(individual_season_results) |>
+  relocate(Season, .before = 1)
+```
+
+#### Clean Grand Prix Names
+
+```{r}
+# Define country names associated with unwanted flag prefixes
+flag_countries <- c(
+  "Republic of Korea",
+  "People’s Republic of China",
+  "United States",
+  "United States of America",
+  "United Kingdom",
+  "Great Britain",
+  "Saudi Arabia",
+  "United Arab Emirates",
+  "South Korea",
+  "South Africa",
+  "Netherlands",
+  "Australia",
+  "Austria",
+  "Azerbaijan",
+  "Bahrain",
+  "Belgium",
+  "Brazil",
+  "Canada",
+  "China",
+  "France",
+  "Germany",
+  "Hungary",
+  "India",
+  "Italy",
+  "Japan",
+  "Malaysia",
+  "Mexico",
+  "Monaco",
+  "Portugal",
+  "Qatar",
+  "Russia",
+  "Singapore",
+  "Spain",
+  "San Marino",
+  "Türkiye",
+  "Turkey",
+  "Argentina"
+)
+
+# Sort country names by length to prevent partial prefix matches
+flag_countries <- flag_countries[
+  order(nchar(flag_countries), decreasing = TRUE)
+]
+
+# Construct a regular expression to match flag prefixes at the beginning of Grand Prix names.
+flag_pattern <- paste0(
+  "^Flag of (",
+  paste(flag_countries, collapse = "|"),
+  ")"
+)
+
+# Remove flag prefixes and surrounding whitespace from Grand Prix names.
+Season_Results <- Season_Results |>
+  mutate(
+    `Grand Prix` = str_trim(
+      str_remove(`Grand Prix`, flag_pattern)
+    )
+  )
+```
+
+```{r}
+# Identify any remaining Grand Prix names beginning with "Flag of".
+Season_Results |>
+  filter(str_detect(`Grand Prix`, "^Flag of")) |>
+  distinct(`Grand Prix`)
+```
+
+#### Standardize Winners' Names
+
+```{r}
+# Clean and standardize race winner names
+Season_Results <- fix_names(Season_Results, Winner, Season)
+
+# Review unique winner names to verify cleaning results
+Season_Results |>
+  distinct(Winner) |>
+  arrange(Winner) |>
+  print(n = Inf)
+```
+
+#### Check Missing Values
+
+```{r}
+colSums(is.na(Season_Results))
+```
+
+#### Remove Temporary Objects from the Environment
+
+```{r}
+# Review unique winner names to verify cleaning results
+rm(season_results, flag_countries, flag_pattern, individual_season_results)
+```
+
+### Session Results Tables
+
+```{r}
+# Extract the season results object from the historical dataset
+session_results <- historical_data$Session_Results
+
+# Inspect the structure of the season results object
+str(session_results, max.level = 2)
+```
+
+```{r}
+# Print session types
+print(unique(session_results$Session))
+```
+
+#### Practice Sessions
+
+```{r}
+# Filter Sessions column variables containing "practice" case-insensitive
+Practice_Session_Results <- session_results |>
+  filter(str_ilike(Session, "%practice%"))
+```
+
+##### Combine Practice Session Results Tables
+
+```{r}
+# Combine individual practice session result tables
+Practice_Session_Results <- Practice_Session_Results |>
+  select(Season, Race_ID, Session, Results) |>
+  unnest(cols = Results)
+```
+
+##### Standardize Drivers' Names
+
+```{r}
+# Clean and standardize race winner names
+Practice_Session_Results <- fix_names(Practice_Session_Results, Driver, Season)
+
+# Review unique driver names to verify cleaning results
+Practice_Session_Results |>
+  distinct(Driver) |>
+  arrange(Driver) |>
+  print(n = Inf)
+```
+
+##### Standardize Time / Gaps
+
+```{r}
+# Standardize practice session time gaps
+Practice_Session_Results <- fix_time_gaps(Practice_Session_Results, `Time / Gap`)
+```
+
+##### Rename Session Types
+
+```{r}
+# Standardize practice session names
+Practice_Session_Results <- Practice_Session_Results |>
+  mutate(
+    Session = case_match(
+      Session,
+      "practice/0" ~ "Warm Up",
+      "practice/1" ~ "Practice 1",
+      "practice/2" ~ "Practice 2",
+      "practice/3" ~ "Practice 3",
+      "practice/4" ~ "Practice 4",
+      .default = Session
+    )
+  ) |>
+  rename("Gap" = "Time / Gap")
+```
+
+##### Check Missing Values
+
+```{r}
+colSums(is.na(Practice_Session_Results))
+```
+
+#### Qualifying 
+
+##### Unify Various Qualifying Format Results
+
+Formula One has utilized several qualifying formats throughout its history. Earlier seasons primarily used a two-session qualifying format, in which each driver's fastest lap across the two sessions determined their qualifying position. Several alternative formats were introduced between 1996 and 2005, including single-session, single-lap, and aggregate qualifying.
+
+In 2006, Formula One introduced the modern knockout qualifying format, consisting of three stages (Q1, Q2, and Q3), with the slowest drivers eliminated at the conclusion of Q1 and Q2.
+
+During sprint weekends in 2021 and 2022, the qualifying session determined the sprint starting grid, while the sprint results determined the Grand Prix starting grid, subject to applicable penalties. In 2023, Formula One introduced a separate qualifying session for sprint races, allowing the sprint and Grand Prix starting grids to be determined independently.
+
+To accommodate these historical differences, qualifying results are classified into three categories:
+
+- **Overall Qualifying (1984–2005):** Reported overall qualifying classifications across historical qualifying formats.
+- **Knockout Qualifying (2006–Present):** Qualifying classifications under the modern knockout format.
+- **Sprint Qualifying (2023–Present):** Independent qualifying classifications for sprint races.
+
+Individual historical qualifying sessions are excluded to avoid double-counting qualifying appearances. All three qualifying categories are combined into a single dataset while retaining their respective session identifiers to support subsequent analysis and feature engineering.
+
+```{r}
+# Filter sessions containing "qualifying"
+Qualifying_Session_Results <- session_results |>
+  filter(str_ilike(Session, "%qualifying%"))
+```
+
+```{r}
+# Combine historical qualifying classifications across all seasons
+Qualifying_Session_Results <- Qualifying_Session_Results |>
+  filter(
+    (between(Season, 1984, 2005) & Session == "qualifying/0") |
+    (Season >= 2006 & Session == "qualifying") |
+    (Season >= 2023 & Session == "sprint-qualifying")
+  ) |>
+  select(Season, Race_ID, Session, Results) |>
+  unnest(cols = Results) |>
+  mutate(
+    Session = case_when(
+      Session == "qualifying/0" ~ "Overall Qualifying",
+      Session == "qualifying" ~ "Knockout Qualifying",
+      Session == "sprint-qualifying" ~ "Sprint Qualifying",
+      TRUE ~ Session
+    )
+  ) |>
+  arrange(Season, Race_ID, Session)
+```
+
+##### Standardize Drivers' Names
+
+```{r}
+# Clean and standardize race winner names
+Qualifying_Session_Results <- fix_names(Qualifying_Session_Results, Driver, Season)
+
+# Review unique driver names to verify cleaning results
+Qualifying_Session_Results |>
+  distinct(Driver) |>
+  arrange(Driver) |>
+  print(n = Inf)
+```
+
+##### Check Missing Values
+
+```{r}
+colSums(is.na(Qualifying_Session_Results))
+```
+
+#### Fastest Lap Records
+
+```{r}
+# Filter Sessions column variables containing "practice" case-insensitive
+Fastest_Lap_Results <- session_results |>
+  filter(str_ilike(Session, "fastest%"))
+```
+
+##### Combine Practice Session Results Tables
+
+```{r}
+# Combine individual practice session result tables
+Fastest_Lap_Results <- Fastest_Lap_Results |>
+  select(Season, Race_ID, Session, Results) |>
+  unnest(cols = Results)
+```
+
+##### Standardize Drivers' Names
+
+```{r}
+# Clean and standardize race winner names
+Fastest_Lap_Results <- fix_names(Fastest_Lap_Results, Driver, Season)
+
+# Review unique driver names to verify cleaning results
+Fastest_Lap_Results |>
+  distinct(Driver) |>
+  arrange(Driver) |>
+  print(n = Inf)
+```
+
+##### Supplemental Data Collection
+
+During web scraping, fastest lap results were unavailable on the official Formula One website for three Grands Prix:
+
+- 2021 Belgian Grand Prix
+- 2023 Monaco Grand Prix
+- 2023 Dutch Grand Prix
+
+No official fastest lap was recorded during the 2021 Belgian Grand Prix because no racing laps were completed under green flag conditions. Therefore, no fastest lap results are added for this race.
+
+Fastest lap results for the 2023 Monaco and Dutch Grands Prix are obtained from *StatsF1*. The supplemental results are standardized to match the structure, driver names, driver numbers, and team names of the existing Formula One fastest lap results dataset before being appended.
+
+###### Scrape Supplemental Data Sources
+
+```{r}
+library(tidyverse)
+library(rvest)
+
+# Define supplemental fastest lap results URLs
+fastest_lap_urls <- c(
+  "https://www.statsf1.com/en/2023/monaco/meilleur-tour.aspx",
+  "https://www.statsf1.com/en/2023/pays-bas/meilleur-tour.aspx"
+)
+
+# Define fastest lap scraping function
+scrape_fastest_laps <- function(url) {
+
+  # Extract season and Grand Prix from URL
+  season <- str_extract(url, "(?<=/en/)\\d{4}")
+  grand_prix <- str_extract(url, "(?<=/\\d{4}/)[^/]+")
+
+  # Read webpage
+  page <- read_html(url)
+
+  # Extract HTML tables using the first row as column headers
+  tables <- page |>
+    html_elements("table") |>
+    html_table(header = TRUE)
+
+  # Identify fastest lap results table
+  results <- tables |>
+    keep(~ all(c("Driver", "Time", "Gap", "Lap") %in% names(.x))) |>
+    first()
+
+  # Check that the results table was found
+  if (is.null(results)) {
+    stop("Fastest lap results table not found: ", url)
+  }
+
+  # Standardize scraped results
+  results |>
+    select(-Gap) |>
+    mutate(
+      across(where(is.character), ~ na_if(str_squish(.x), ""))
+    ) |>
+    drop_na() |>
+    rename(
+      Pos. = n,
+      `Avg. Speed` = Average
+    ) |>
+    mutate(
+      # Add race and session identifiers
+      Season = as.integer(season),
+      Race_ID = case_when(
+        grand_prix == "monaco" ~ 1210L,
+        grand_prix == "pays-bas" ~ 1217L,
+        TRUE ~ NA_integer_
+      ),
+      Session = "fastest-laps",
+
+      # Standardize data types and formatting
+      Pos. = as.character(Pos.),
+      Lap = as.character(Lap),
+      Time = str_replace(Time, "'", ":"),
+      `Avg. Speed` = sprintf("%.3f", `Avg. Speed`),
+      `Time of Day` = NA_character_,
+
+      # Create standardized driver matching key
+      Driver_Key = str_to_lower(str_squish(Driver)),
+      Driver_Key = case_when(
+        Driver_Key == "guanyu zhou" ~ "zhou guanyu",
+        TRUE ~ Driver_Key
+      )
+    ) |>
+    select(
+      Season,
+      Race_ID,
+      Session,
+      Pos.,
+      Driver_Key,
+      Lap,
+      Time,
+      `Avg. Speed`,
+      `Time of Day`
+    )
+}
+
+# Scrape and combine supplemental fastest lap results
+supplemental_fastest_lap_results <- map(
+  fastest_lap_urls,
+  scrape_fastest_laps
+) |>
+  list_rbind()
+
+summary(supplemental_fastest_lap_results)
+```
+
+###### Standardize Driver and Team Information
+
+```{r}
+# Create driver lookup table
+driver_lookup <- Fastest_Lap_Results |>
+  filter(Season == 2023) |>
+  distinct(No., Driver, Team) |>
+  mutate(
+    Driver_Key = str_to_lower(str_squish(Driver))
+  )
+```
+
+```{r}
+# Match supplemental driver and team information
+supplemental_fastest_lap_results <- supplemental_fastest_lap_results |>
+  left_join(
+    driver_lookup,
+    by = "Driver_Key",
+    relationship = "many-to-one"
+  ) |>
+  select(all_of(names(Fastest_Lap_Results)))
+```
+
+```{r}
+# Compare variable data types
+data_type_comparison <- tibble(
+  Variable = names(Fastest_Lap_Results),
+  Original = map_chr(Fastest_Lap_Results, typeof),
+  Supplemental = map_chr(supplemental_fastest_lap_results, typeof)
+) |>
+  mutate(Match = Original == Supplemental)
+
+data_type_comparison
+```
+
+###### Validate Supplemental Results
+
+```{r}
+# Identify unmatched drivers
+unmatched_drivers <- supplemental_fastest_lap_results |>
+  filter(is.na(No.) | is.na(Driver) | is.na(Team))
+
+unmatched_drivers
+```
+
+###### Append Supplemental Results
+
+```{r}
+# Record observation counts before combining datasets
+original_rows <- nrow(Fastest_Lap_Results)
+supplemental_rows <- nrow(supplemental_fastest_lap_results)
+
+# Verify supplemental races are not already present
+stopifnot(
+  nrow(
+    semi_join(
+      Fastest_Lap_Results,
+      supplemental_fastest_lap_results,
+      by = c("Season", "Race_ID", "Session")
+    )
+  ) == 0
+)
+
+# Append supplemental fastest lap results
+Fastest_Lap_Results <- bind_rows(
+  Fastest_Lap_Results,
+  supplemental_fastest_lap_results
+) |>
+  arrange(Season, Race_ID)
+
+# Report observation counts
+cat(
+  "Original observations:", original_rows, "\n",
+  "Supplemental observations:", supplemental_rows, "\n",
+  "Combined observations:", nrow(Fastest_Lap_Results), "\n"
+)
+```
+
+##### Check Missing Values
+
+```{r}
+colSums(is.na(Fastest_Lap_Results))
+```
+
+##### Check Missing Values
+
+```{r}
+colSums(is.na(Fastest_Lap_Results))
+```
+
+#### Remove Temporary Objects from the Environment
+
+```{r}
+# Remove temporary environment objects
+rm(
+  driver_lookup,
+  supplemental_fastest_lap_results,
+  unmatched_drivers,
+  data_type_comparison,
+  fastest_lap_urls,
+  original_rows,
+  scrape_fastest_laps,
+  supplemental_rows
+)
+```
